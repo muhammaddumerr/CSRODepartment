@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NHA CSRO Interactive Operational Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Roboto', sans-serif; background-color: #f1f5f9; overflow: hidden; height: 100vh; }
+        
+        /* Layout Utilities */
+        .dashboard-container { display: flex; height: 100vh; width: 100vw; overflow: hidden; }
+        .sidebar { width: 240px; background: #0f172a; color: white; flex-shrink: 0; display: flex; flex-direction: column; }
+        .main-content { flex-grow: 1; overflow-y: hidden; /* Changed to hidden to control scroll per tab */ padding: 20px; background: #f8fafc; position: relative; display: flex; flex-direction: column;}
+        
+        /* Chart Container Strict Rules */
+        .chart-wrapper {
+            position: relative;
+            width: 100%;
+            height: 250px;
+            max-height: 300px;
+            margin-bottom: 10px;
+        }
+
+        /* --- NEW VERTICAL HIERARCHY LAYOUT --- */
+        
+        /* The main container for Tab 2 */
+        .tab-content-structure {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            width: 100%;
+            overflow: hidden;
+        }
+
+        /* Top Section: The Chart */
+        .hierarchy-chart-area {
+            flex-grow: 1; /* Takes remaining space */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center; /* Center vertically */
+            padding-bottom: 10px;
+            overflow: hidden;
+        }
+
+        /* Bottom Section: The Details Panel */
+        .hierarchy-details-panel {
+            height: 180px; /* Fixed height for explanation at bottom */
+            width: 100%;
+            flex-shrink: 0;
+            background: white;
+            border-top: 1px solid #e2e8f0;
+            border-radius: 12px 12px 0 0;
+            box-shadow: 0 -4px 20px rgba(0,0,0,0.05);
+            padding: 15px 25px;
+            display: flex;
+            align-items: flex-start;
+            gap: 20px;
+            transition: all 0.3s ease;
+        }
+
+        /* Compact Chart CSS */
+        .scale-wrapper {
+            /* Scale down slightly to ensure fit on smaller screens */
+            transform: scale(0.95); 
+            transform-origin: center center;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .org-level-1 { margin-bottom: 20px; position: relative; }
+        
+        .org-level-1::after {
+            content: ''; position: absolute; bottom: -20px; left: 50%;
+            width: 2px; height: 20px; background: #cbd5e1;
+        }
+
+        .org-wings-container {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px; /* Tighter gap */
+            width: 100%;
+            max-width: 900px; /* Limit max width */
+            position: relative;
+        }
+
+        .org-wings-container::before {
+            content: ''; position: absolute; top: -15px; left: 12.5%; right: 12.5%;
+            height: 2px; background: #cbd5e1; border-top: 2px solid #cbd5e1;
+        }
+        
+        .wing-column {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            position: relative;
+        }
+        .wing-column::before {
+            content: ''; position: absolute; top: -15px; left: 50%;
+            width: 2px; height: 15px; background: #cbd5e1;
+        }
+
+        .wing-column-content {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px; /* Tighter vertical gap */
+            width: 100%;
+        }
+
+        /* Compact Node Styling */
+        .node-box {
+            background: white;
+            border: 2px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 8px 4px;
+            text-align: center;
+            width: 100%; /* Fill column */
+            max-width: 180px;
+            cursor: pointer;
+            transition: all 0.2s;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            position: relative;
+            z-index: 2;
+        }
+        .node-box:hover { transform: translateY(-2px); border-color: #f97316; box-shadow: 0 4px 10px rgba(249, 115, 22, 0.15); }
+        .node-box.active { background: #0f172a; color: white; border-color: #0f172a; transform: scale(1.05); z-index: 10; }
+        .node-box.active h4 { color: white; }
+        .node-box.active p { color: #94a3b8; }
+
+        .node-title { font-weight: 700; font-size: 0.75rem; line-height: 1.1; } /* Smaller font */
+        .node-subtitle { font-size: 0.6rem; color: #64748b; margin-top: 1px; }
+
+        .wing-connector {
+            width: 2px;
+            height: 10px;
+            background: #cbd5e1;
+        }
+
+        /* --- END NEW HIERARCHY STYLES --- */
+
+        /* General Utilities */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        .fade-in { animation: fadeIn 0.4s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        .hidden-tab { display: none !important; }
+        .block-tab { display: block; overflow-y: auto; height: 100%; }
+        
+        .explanation-box {
+            background-color: #f0fdf4;
+            border-left: 4px solid #22c55e;
+            padding: 12px;
+            border-radius: 0 8px 8px 0;
+            margin-top: 12px;
+            font-size: 0.85rem;
+            color: #14532d;
+        }
+        .explanation-box strong { display: block; margin-bottom: 4px; color: #15803d; }
+
+        /* Detail Panel Inner Layout */
+        .detail-left { flex: 0 0 250px; border-right: 1px solid #e2e8f0; padding-right: 20px; height: 100%; display: flex; flex-direction: column; justify-content: center; }
+        .detail-middle { flex: 1; padding: 0 20px; border-right: 1px solid #e2e8f0; height: 100%; overflow-y: auto; }
+        .detail-right { flex: 0 0 250px; padding-left: 20px; height: 100%; display: flex; flex-direction: column; justify-content: center; }
+    </style>
+</head>
+<body class="text-slate-700">
+
+    <div class="dashboard-container">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="p-6 border-b border-slate-700">
+                <h1 class="text-2xl font-black tracking-tight text-white">NHA <span class="text-orange-500">CSRO</span></h1>
+                <p class="text-xs text-slate-400 mt-1">Operational Design Unit</p>
+            </div>
+            <nav class="flex-1 p-4 space-y-2 overflow-y-auto">
+                <button onclick="switchTab('dashboard')" id="btn-dashboard" class="nav-btn w-full text-left px-4 py-3 rounded-lg bg-slate-800 text-white hover:bg-slate-700 transition flex items-center border-l-4 border-orange-500">
+                    <span class="mr-3">📊</span> Executive Dashboard
+                </button>
+                <button onclick="switchTab('structure')" id="btn-structure" class="nav-btn w-full text-left px-4 py-3 rounded-lg hover:bg-slate-800 text-slate-300 transition flex items-center border-l-4 border-transparent">
+                    <span class="mr-3">🏗️</span> Interactive Hierarchy
+                </button>
+                <button onclick="switchTab('responsibilities')" id="btn-responsibilities" class="nav-btn w-full text-left px-4 py-3 rounded-lg hover:bg-slate-800 text-slate-300 transition flex items-center border-l-4 border-transparent">
+                    <span class="mr-3">📋</span> Responsibility Matrix
+                </button>
+                <button onclick="switchTab('benchmarks')" id="btn-benchmarks" class="nav-btn w-full text-left px-4 py-3 rounded-lg hover:bg-slate-800 text-slate-300 transition flex items-center border-l-4 border-transparent">
+                    <span class="mr-3">🌍</span> Global Benchmarks
+                </button>
+            </nav>
+            <div class="p-4 border-t border-slate-700 mt-auto">
+                <div class="bg-slate-800 rounded p-3">
+                    <p class="text-xs text-slate-400">Total Roles Defined</p>
+                    <p class="text-xl font-bold text-white">12 Positions</p>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="main-content">
+            
+            <!-- WINDOW 1: EXECUTIVE DASHBOARD -->
+            <div id="tab-dashboard" class="block-tab fade-in">
+                <div class="flex justify-between items-center mb-6">
+                    <div>
+                        <h2 class="text-3xl font-bold text-slate-800">Executive Overview</h2>
+                        <p class="text-slate-500">Strategic impact analysis of the new CSRO Department.</p>
+                    </div>
+                    <div class="flex space-x-2">
+                         <span class="bg-orange-100 text-orange-800 px-3 py-1 rounded-full text-xs font-bold">Proposal Status: Final Draft</span>
+                    </div>
+                </div>
+
+                <!-- Stats Cards -->
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                        <div class="text-slate-400 text-xs font-bold uppercase">Total Wings</div>
+                        <div class="text-3xl font-black text-slate-800 mt-2">04</div>
+                        <div class="text-xs text-green-600 mt-1">Env, Social, Comms, Intl</div>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                        <div class="text-slate-400 text-xs font-bold uppercase">Benchmark Regions</div>
+                        <div class="text-3xl font-black text-cyan-700 mt-2">05</div>
+                        <div class="text-xs text-slate-500 mt-1">EU, NA, ME, Asia, Africa</div>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                        <div class="text-slate-400 text-xs font-bold uppercase">Core Focus</div>
+                        <div class="text-3xl font-black text-orange-500 mt-2">Compliance</div>
+                        <div class="text-xs text-slate-500 mt-1">Donor Covenants (ADB/WB)</div>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                        <div class="text-slate-400 text-xs font-bold uppercase">Est. Team Size</div>
+                        <div class="text-3xl font-black text-slate-800 mt-2">45+</div>
+                        <div class="text-xs text-slate-500 mt-1">Excluding Support Staff</div>
+                    </div>
+                </div>
+
+                <!-- Charts Area -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 pb-8">
+                    <!-- Radar Chart -->
+                    <div class="bg-white p-6 rounded-xl shadow-md flex flex-col h-full">
+                        <h3 class="font-bold text-slate-800 mb-2">Strategic Competency Mix</h3>
+                        <div class="chart-wrapper flex-grow">
+                            <canvas id="radarChart"></canvas>
+                        </div>
+                        <div class="explanation-box bg-blue-50 border-blue-500 text-blue-900">
+                            <strong>What this tells us:</strong>
+                            This "Spider Web" shows the personality of the department. The big spike towards <b>"Compliance"</b> and <b>"Social Safeguards"</b> means this department is built to follow rules and protect people (Safety/Environment). It is less focused on "Innovation" (taking risks). It is a stabilizer for NHA, not a disruptor.
+                        </div>
+                    </div>
+
+                    <!-- Workload Distribution -->
+                    <div class="bg-white p-6 rounded-xl shadow-md flex flex-col h-full">
+                        <h3 class="font-bold text-slate-800 mb-2">Projected Workload Distribution</h3>
+                        <div class="chart-wrapper flex-grow">
+                            <canvas id="barChart"></canvas>
+                        </div>
+                        <div class="explanation-box bg-orange-50 border-orange-500 text-orange-900">
+                            <strong>What this tells us:</strong>
+                            This predicts the "Daily Grind." The very tall orange bar for <b>Land Acquisition</b> means that 60-70% of the staff's daily paperwork will be about paying people for land. The purple bar is low because Donor Reporting happens less often (Quarterly), even though it is very important.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- WINDOW 2: INTERACTIVE HIERARCHY (FIT TO SCREEN) -->
+            <div id="tab-structure" class="tab-content-structure hidden-tab fade-in">
+                
+                <!-- The Chart Area (Top 70%) -->
+                <div class="hierarchy-chart-area">
+                    <h2 class="text-xl font-bold text-slate-800 mb-6">Organizational Hierarchy</h2>
+                    
+                    <div class="scale-wrapper">
+                        <!-- Level 1: CSRO -->
+                        <div class="org-level-1 w-48">
+                            <div class="node-box bg-slate-800 !text-white !border-slate-900 mx-auto" onclick="showRoleDetails('csro', this)">
+                                <div class="node-title text-base">Chief CSRO</div>
+                                <div class="node-subtitle !text-slate-400">Member (BS-21)</div>
+                            </div>
+                        </div>
+
+                        <!-- Level 2 & 3: Wings & Directors -->
+                        <div class="org-wings-container">
+                            
+                            <!-- WING 1: Environment -->
+                            <div class="wing-column">
+                                <div class="wing-column-content">
+                                    <div class="node-box border-t-4 border-t-green-500" onclick="showRoleDetails('gm_env', this)">
+                                        <div class="node-title">GM Environment</div>
+                                        <div class="node-subtitle">Wing I</div>
+                                    </div>
+                                    <div class="wing-connector"></div>
+                                    <!-- Directors Stack -->
+                                    <div class="node-box" onclick="showRoleDetails('dir_eia', this)">
+                                        <div class="node-title">Dir. EIA</div>
+                                        <div class="node-subtitle">Compliance</div>
+                                    </div>
+                                    <div class="node-box" onclick="showRoleDetails('dir_green', this)">
+                                        <div class="node-title">Dir. Green Init</div>
+                                        <div class="node-subtitle">Afforestation</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- WING 2: Social -->
+                            <div class="wing-column">
+                                <div class="wing-column-content">
+                                    <div class="node-box border-t-4 border-t-orange-500" onclick="showRoleDetails('gm_social', this)">
+                                        <div class="node-title">GM Social</div>
+                                        <div class="node-subtitle">Wing II</div>
+                                    </div>
+                                    <div class="wing-connector"></div>
+                                    <!-- Directors Stack -->
+                                    <div class="node-box" onclick="showRoleDetails('dir_land', this)">
+                                        <div class="node-title">Dir. Land & Res</div>
+                                        <div class="node-subtitle">Acquisition</div>
+                                    </div>
+                                    <div class="node-box" onclick="showRoleDetails('dir_gender', this)">
+                                        <div class="node-title">Dir. Gender/GRM</div>
+                                        <div class="node-subtitle">Community</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- WING 3: Comms -->
+                            <div class="wing-column">
+                                <div class="wing-column-content">
+                                    <div class="node-box border-t-4 border-t-blue-500" onclick="showRoleDetails('gm_comms', this)">
+                                        <div class="node-title">GM Comms</div>
+                                        <div class="node-subtitle">Wing III</div>
+                                    </div>
+                                    <div class="wing-connector"></div>
+                                    <!-- Directors Stack -->
+                                    <div class="node-box" onclick="showRoleDetails('dir_media', this)">
+                                        <div class="node-title">Dir. Media</div>
+                                        <div class="node-subtitle">Press Relations</div>
+                                    </div>
+                                    <div class="node-box" onclick="showRoleDetails('dir_digital', this)">
+                                        <div class="node-title">Dir. Digital</div>
+                                        <div class="node-subtitle">Apps & Social</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- WING 4: Intl -->
+                            <div class="wing-column">
+                                <div class="wing-column-content">
+                                    <div class="node-box border-t-4 border-t-purple-500" onclick="showRoleDetails('gm_intl', this)">
+                                        <div class="node-title">Dir. Intl Coop</div>
+                                        <div class="node-subtitle">Wing IV</div>
+                                    </div>
+                                    <div class="wing-connector"></div>
+                                    <!-- Directors Stack -->
+                                    <div class="node-box" onclick="showRoleDetails('dir_donor', this)">
+                                        <div class="node-title">DD Donor Liaison</div>
+                                        <div class="node-subtitle">Financial</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- The Details Panel (Bottom 30%) -->
+                <div class="hierarchy-details-panel">
+                    <!-- Placeholder State -->
+                    <div id="role-details-placeholder" class="w-full h-full flex items-center justify-center text-slate-400">
+                        <div class="text-center animate-pulse">
+                            <div class="text-3xl mb-2">👆</div>
+                            <p class="font-medium">Select a department box above to view mandate details.</p>
+                        </div>
+                    </div>
+
+                    <!-- Active Content State -->
+                    <div id="role-details-content" class="hidden w-full h-full flex">
+                        
+                        <!-- Col 1: Title & Badge -->
+                        <div class="detail-left">
+                            <span id="detail-badge" class="px-2 py-1 text-xs font-bold rounded uppercase bg-slate-200 text-slate-700 w-max mb-3">Role</span>
+                            <h3 id="detail-title" class="text-2xl font-bold text-slate-900 leading-tight mb-1">Role Title</h3>
+                            <p id="detail-subtitle" class="text-sm text-slate-500">Reporting Info</p>
+                        </div>
+
+                        <!-- Col 2: Responsibilities -->
+                        <div class="detail-middle custom-scrollbar">
+                            <h4 class="text-xs font-bold uppercase text-slate-400 tracking-wider mb-3 sticky top-0 bg-white pt-2">Key Responsibilities</h4>
+                            <ul id="detail-tasks" class="space-y-3 text-sm text-slate-700">
+                                <!-- Tasks injected here -->
+                            </ul>
+                        </div>
+
+                        <!-- Col 3: Benchmark -->
+                        <div class="detail-right">
+                            <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 h-full flex flex-col justify-center">
+                                <h4 class="text-xs font-bold uppercase text-slate-400 tracking-wider mb-2">Benchmark Source</h4>
+                                <p id="detail-benchmark" class="text-sm font-medium text-cyan-700 italic">
+                                    <!-- Benchmark injected here -->
+                                </p>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+
+            <!-- WINDOW 3: RESPONSIBILITY MATRIX -->
+            <div id="tab-responsibilities" class="block-tab hidden-tab fade-in">
+                <div class="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
+                    <div>
+                        <h2 class="text-2xl font-bold text-slate-800">Responsibility Explorer</h2>
+                        <p class="text-sm text-slate-500">Filter specific operational tasks by department.</p>
+                    </div>
+                    <div class="flex gap-2">
+                        <select id="wing-filter" onchange="filterCards()" class="bg-white border border-slate-300 text-slate-700 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5">
+                            <option value="all">All Wings</option>
+                            <option value="env">Environment (Wing I)</option>
+                            <option value="social">Social Safeguards (Wing II)</option>
+                            <option value="comms">Communications (Wing III)</option>
+                            <option value="intl">International (Wing IV)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="cards-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pb-10">
+                    <!-- Cards generated by JS -->
+                </div>
+            </div>
+
+            <!-- WINDOW 4: BENCHMARKS -->
+            <div id="tab-benchmarks" class="block-tab hidden-tab fade-in">
+                <h2 class="text-2xl font-bold text-slate-800 mb-6">Global Benchmarking Source Map</h2>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-8 pb-10">
+                    <!-- Region 1 -->
+                    <div class="bg-white p-6 rounded-xl border-l-4 border-blue-600 shadow-sm">
+                        <h3 class="font-bold text-lg text-slate-800">Europe</h3>
+                        <div class="mt-4 space-y-4">
+                            <div class="flex items-start">
+                                <div class="bg-blue-100 text-blue-800 text-xs font-bold px-2 py-1 rounded mr-3 mt-1">UK</div>
+                                <div>
+                                    <p class="font-bold text-sm">National Highways UK</p>
+                                    <p class="text-xs text-slate-500">Source for: "Net Zero" Strategy, Customer Service Standards.</p>
+                                </div>
+                            </div>
+                            <div class="flex items-start">
+                                <div class="bg-blue-100 text-blue-800 text-xs font-bold px-2 py-1 rounded mr-3 mt-1">DE</div>
+                                <div>
+                                    <p class="font-bold text-sm">Autobahn GmbH</p>
+                                    <p class="text-xs text-slate-500">Source for: Green Bridges (Wildlife Crossings), Intelligent Transport Systems.</p>
+                                </div>
+                            </div>
+                             <div class="flex items-start">
+                                <div class="bg-blue-100 text-blue-800 text-xs font-bold px-2 py-1 rounded mr-3 mt-1">CH</div>
+                                <div>
+                                    <p class="font-bold text-sm">FEDRO Switzerland</p>
+                                    <p class="text-xs text-slate-500">Source for: Tunnel safety communications & Alpine environmental protection.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Region 2 -->
+                    <div class="bg-white p-6 rounded-xl border-l-4 border-red-500 shadow-sm">
+                        <h3 class="font-bold text-lg text-slate-800">North America</h3>
+                        <div class="mt-4 space-y-4">
+                            <div class="flex items-start">
+                                <div class="bg-red-100 text-red-800 text-xs font-bold px-2 py-1 rounded mr-3 mt-1">CA</div>
+                                <div>
+                                    <p class="font-bold text-sm">Transport Canada / Ontario</p>
+                                    <p class="text-xs text-slate-500">Source for: Environmental Impact Assessment (EIA) rigorous protocols.</p>
+                                </div>
+                            </div>
+                            <div class="flex items-start">
+                                <div class="bg-red-100 text-red-800 text-xs font-bold px-2 py-1 rounded mr-3 mt-1">US</div>
+                                <div>
+                                    <p class="font-bold text-sm">North Carolina DOT</p>
+                                    <p class="text-xs text-slate-500">Source for: Public hearings procedure for highway planning.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Region 3 -->
+                    <div class="bg-white p-6 rounded-xl border-l-4 border-emerald-500 shadow-sm">
+                        <h3 class="font-bold text-lg text-slate-800">Middle East & Asia</h3>
+                        <div class="mt-4 space-y-4">
+                            <div class="flex items-start">
+                                <div class="bg-emerald-100 text-emerald-800 text-xs font-bold px-2 py-1 rounded mr-3 mt-1">UAE</div>
+                                <div>
+                                    <p class="font-bold text-sm">RTA Dubai</p>
+                                    <p class="text-xs text-slate-500">Source for: Corporate Branding, Digital Apps, Smart Services.</p>
+                                </div>
+                            </div>
+                            <div class="flex items-start">
+                                <div class="bg-emerald-100 text-emerald-800 text-xs font-bold px-2 py-1 rounded mr-3 mt-1">LK</div>
+                                <div>
+                                    <p class="font-bold text-sm">RDA Sri Lanka</p>
+                                    <p class="text-xs text-slate-500">Source for: Land Acquisition Act implementation & Resettlement.</p>
+                                </div>
+                            </div>
+                             <div class="flex items-start">
+                                <div class="bg-emerald-100 text-emerald-800 text-xs font-bold px-2 py-1 rounded mr-3 mt-1">TR</div>
+                                <div>
+                                    <p class="font-bold text-sm">KGM Turkey</p>
+                                    <p class="text-xs text-slate-500">Source for: Cross-border connectivity & EU integration standards.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Region 4 -->
+                    <div class="bg-white p-6 rounded-xl border-l-4 border-yellow-500 shadow-sm">
+                        <h3 class="font-bold text-lg text-slate-800">Africa</h3>
+                        <div class="mt-4 space-y-4">
+                            <div class="flex items-start">
+                                <div class="bg-yellow-100 text-yellow-800 text-xs font-bold px-2 py-1 rounded mr-3 mt-1">ZA</div>
+                                <div>
+                                    <p class="font-bold text-sm">SANRAL (South Africa)</p>
+                                    <p class="text-xs text-slate-500">Source for: "Horizon 2030" Strategy, Community Development & Empowerment.</p>
+                                </div>
+                            </div>
+                             <div class="flex items-start">
+                                <div class="bg-yellow-100 text-yellow-800 text-xs font-bold px-2 py-1 rounded mr-3 mt-1">KE</div>
+                                <div>
+                                    <p class="font-bold text-sm">KeNHA (Kenya)</p>
+                                    <p class="text-xs text-slate-500">Source for: Donor Liaison Units for World Bank projects.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- Logic Script -->
+    <script>
+        // --- DATA OBJECT ---
+        const roleData = {
+            'csro': {
+                title: 'Chief Sustainability Officer',
+                subtitle: 'Reports to: Chairman | BS-21',
+                badge: 'Head of Dept',
+                tasks: [
+                    'Strategic oversight of all 4 Wings.',
+                    'Liaison with Ministry of Communications.',
+                    'Final signatory on Environmental NOCs.'
+                ],
+                benchmark: 'National Highways UK (Ex. Dir Safety) & SANRAL.'
+            },
+            'gm_env': {
+                title: 'GM Environment',
+                subtitle: 'Reports to: CSRO | BS-20',
+                badge: 'Wing Head',
+                tasks: [
+                    'Head of Environment Wing.',
+                    'Compliance with Env Protection Act 1997.',
+                    'Oversees all EIA/IEE approvals.'
+                ],
+                benchmark: 'Transport Canada (Env Programs).'
+            },
+            'dir_eia': {
+                title: 'Director EIA',
+                subtitle: 'Reports to: GM Env | BS-19',
+                badge: 'Director',
+                tasks: [
+                    'Secure NOCs from Provincial EPAs.',
+                    'Conduct public hearings.',
+                    'Monitor contractor compliance (NEQS).'
+                ],
+                benchmark: 'North Carolina DOT (Hearings).'
+            },
+            'dir_green': {
+                title: 'Director Green Init',
+                subtitle: 'Reports to: GM Env | BS-19',
+                badge: 'Director',
+                tasks: [
+                    'Manage "1% for Green" Budget.',
+                    'Carbon Footprint auditing.',
+                    'Design Wildlife Crossings.'
+                ],
+                benchmark: 'Autobahn Germany (Green Bridges).'
+            },
+            'gm_social': {
+                title: 'GM Social Safeguards',
+                subtitle: 'Reports to: CSRO | BS-20',
+                badge: 'Wing Head',
+                tasks: [
+                    'Head of Social Wing.',
+                    'Aligns land acquisition with Donor Policies.',
+                    'Oversees Resettlement Plans.'
+                ],
+                benchmark: 'RDA Sri Lanka (Land Div).'
+            },
+            'dir_land': {
+                title: 'Dir. Land & Resettlement',
+                subtitle: 'Reports to: GM Social | BS-19',
+                badge: 'Director',
+                tasks: [
+                    'Draft Resettlement Action Plans (RAPs).',
+                    'Disburse compensation to PAPs.',
+                    'Livelihood restoration.'
+                ],
+                benchmark: 'NHAI India (Land Units).'
+            },
+            'dir_gender': {
+                title: 'Director Gender & GRM',
+                subtitle: 'Reports to: GM Social | BS-19',
+                badge: 'Director',
+                tasks: [
+                    'Manage Grievance Redressal (GRM).',
+                    'Implement Gender Action Plans.',
+                    'CSR Fund allocation.'
+                ],
+                benchmark: 'SANRAL South Africa.'
+            },
+            'gm_comms': {
+                title: 'GM Corporate Comms',
+                subtitle: 'Reports to: CSRO | BS-20',
+                badge: 'Wing Head',
+                tasks: [
+                    'Head of Comms Wing.',
+                    'Brand custodian of NHA.',
+                    'Chief Spokesperson.'
+                ],
+                benchmark: 'RTA Dubai (Corp Comms).'
+            },
+             'dir_media': {
+                title: 'Director Media Relations',
+                subtitle: 'Reports to: GM Comms | BS-19',
+                badge: 'Director',
+                tasks: [
+                    'Issue Press Releases.',
+                    'Crisis Communication (Floods).',
+                    'Event Protocol.'
+                ],
+                benchmark: 'National Highways UK.'
+            },
+            'dir_digital': {
+                title: 'Director Digital Strategy',
+                subtitle: 'Reports to: GM Comms | BS-19',
+                badge: 'Director',
+                tasks: [
+                    'Manage NHA Mobile App.',
+                    'Social Media Traffic Updates.',
+                    'Digital Content Production.'
+                ],
+                benchmark: 'RTA Dubai (Smart Services).'
+            },
+            'gm_intl': {
+                title: 'Dir. Intl Cooperation',
+                subtitle: 'Reports to: CSRO | BS-19/20',
+                badge: 'Wing Head',
+                tasks: [
+                    'Head of Intl Wing.',
+                    'Liaison with ADB, World Bank.',
+                    'CPEC Coordination.'
+                ],
+                benchmark: 'KGM Turkey.'
+            },
+            'dir_donor': {
+                title: 'DD Donor Liaison',
+                subtitle: 'Reports to: Dir Intl | BS-18',
+                badge: 'Dep. Director',
+                tasks: [
+                    'Monitor Loan Covenants.',
+                    'Quarterly Progress Reports.',
+                    'Facilitate foreign missions.'
+                ],
+                benchmark: 'KeNHA Kenya (Donor Unit).'
+            }
+        };
+
+        const cardData = [
+            { id: 'c1', role: 'Director EIA', wing: 'env', text: 'Secure Environmental NOCs and run Public Hearings.', bench: 'Transport Canada' },
+            { id: 'c2', role: 'Director Green Initiatives', wing: 'env', text: 'Afforestation, Carbon Audits, Green Bridges.', bench: 'UK / Germany' },
+            { id: 'c3', role: 'Director Land & Resettlement', wing: 'social', text: 'Resettlement Action Plans (RAP) & Compensation.', bench: 'Sri Lanka / India' },
+            { id: 'c4', role: 'Director Gender & GRM', wing: 'social', text: 'Grievance Redressal & Community Development.', bench: 'South Africa (SANRAL)' },
+            { id: 'c5', role: 'Director Media Relations', wing: 'comms', text: 'Press releases, Crisis Mgmt, Event Protocol.', bench: 'National Highways UK' },
+            { id: 'c6', role: 'Director Digital Strategy', wing: 'comms', text: 'NHA App, Social Media, Content Creation.', bench: 'RTA Dubai' },
+            { id: 'c7', role: 'Director Donor Liaison', wing: 'intl', text: 'Loan Covenants, Donor Reporting (ADB/WB).', bench: 'Kenya (KeNHA)' },
+        ];
+
+        // --- FUNCTIONS ---
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content-structure, .block-tab').forEach(el => {
+                el.classList.add('hidden-tab');
+                el.classList.remove('fade-in');
+            });
+
+            let activeTab;
+            if(tabId === 'structure') {
+                activeTab = document.getElementById('tab-structure');
+            } else {
+                activeTab = document.getElementById('tab-' + tabId);
+            }
+            
+            activeTab.classList.remove('hidden-tab');
+            void activeTab.offsetWidth; 
+            activeTab.classList.add('fade-in');
+
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.classList.remove('bg-slate-800', 'text-white', 'border-orange-500');
+                btn.classList.add('text-slate-300', 'border-transparent');
+            });
+            const activeBtn = document.getElementById('btn-' + tabId);
+            activeBtn.classList.remove('text-slate-300', 'border-transparent');
+            activeBtn.classList.add('bg-slate-800', 'text-white', 'border-orange-500');
+
+            if(tabId === 'dashboard') {
+                if(window.radarChartInstance) window.radarChartInstance.resize();
+                if(window.barChartInstance) window.barChartInstance.resize();
+            }
+        }
+
+        function showRoleDetails(roleKey, element) {
+            const data = roleData[roleKey];
+            if(!data) return;
+
+            // Highlight node
+            document.querySelectorAll('.node-box').forEach(n => n.classList.remove('active'));
+            if(element) element.classList.add('active');
+            
+            document.getElementById('role-details-placeholder').classList.add('hidden');
+            const content = document.getElementById('role-details-content');
+            content.classList.remove('hidden');
+            content.classList.add('fade-in');
+
+            document.getElementById('detail-badge').innerText = data.badge;
+            document.getElementById('detail-badge').className = `px-2 py-1 text-xs font-bold rounded uppercase ${getBadgeColor(data.badge)} w-max mb-3`;
+            document.getElementById('detail-title').innerText = data.title;
+            document.getElementById('detail-subtitle').innerText = data.subtitle;
+            document.getElementById('detail-benchmark').innerText = data.benchmark;
+
+            const list = document.getElementById('detail-tasks');
+            list.innerHTML = '';
+            data.tasks.forEach(task => {
+                const li = document.createElement('li');
+                li.className = "flex items-start";
+                li.innerHTML = `<span class="text-orange-500 mr-2">➤</span> ${task}`;
+                list.appendChild(li);
+            });
+        }
+
+        function getBadgeColor(badge) {
+            if(badge.includes('Head')) return 'bg-slate-800 text-white';
+            if(badge.includes('Wing')) return 'bg-blue-100 text-blue-800';
+            return 'bg-green-100 text-green-800';
+        }
+
+        function renderCards(filter) {
+            const container = document.getElementById('cards-container');
+            container.innerHTML = '';
+            const filtered = filter === 'all' ? cardData : cardData.filter(c => c.wing === filter);
+
+            filtered.forEach(item => {
+                let borderClass = 'border-slate-200';
+                if(item.wing === 'env') borderClass = 'border-green-500';
+                if(item.wing === 'social') borderClass = 'border-orange-500';
+                if(item.wing === 'comms') borderClass = 'border-blue-500';
+                if(item.wing === 'intl') borderClass = 'border-purple-500';
+
+                const html = `
+                    <div class="bg-white p-6 rounded-xl shadow-md border-t-4 ${borderClass} hover:shadow-lg transition">
+                        <h3 class="font-bold text-lg text-slate-800">${item.role}</h3>
+                        <p class="text-sm text-slate-600 mt-2 min-h-[40px]">${item.text}</p>
+                        <div class="mt-4 pt-4 border-t border-slate-100 text-xs text-slate-400 flex justify-between items-center">
+                            <span>Benchmark:</span>
+                            <span class="font-semibold text-cyan-700 text-xs">${item.bench}</span>
+                        </div>
+                    </div>
+                `;
+                container.innerHTML += html;
+            });
+        }
+
+        function filterCards() {
+            const val = document.getElementById('wing-filter').value;
+            renderCards(val);
+        }
+
+        // --- CHARTS ---
+        window.onload = function() {
+            function wrapLabel(str, maxLen) {
+                if (str.length <= maxLen) return str;
+                const words = str.split(' ');
+                const lines = [];
+                let currentLine = words[0];
+                for (let i = 1; i < words.length; i++) {
+                    if ((currentLine + " " + words[i]).length <= maxLen) {
+                        currentLine += " " + words[i];
+                    } else {
+                        lines.push(currentLine);
+                        currentLine = words[i];
+                    }
+                }
+                lines.push(currentLine);
+                return lines;
+            }
+
+            const commonTooltip = {
+                callbacks: {
+                    title: function(tooltipItems) {
+                        const item = tooltipItems[0];
+                        const label = item.chart.data.labels[item.dataIndex];
+                        return Array.isArray(label) ? label.join(' ') : label;
+                    }
+                }
+            };
+
+            // 1. Radar Chart
+            const ctxRadar = document.getElementById('radarChart').getContext('2d');
+            window.radarChartInstance = new Chart(ctxRadar, {
+                type: 'radar',
+                data: {
+                    labels: ['Compliance', 'Innovation', 'Public Relations', 'Social Safeguards', 'Intl Cooperation', 'Crisis Mgmt'].map(l => wrapLabel(l, 16)),
+                    datasets: [{
+                        label: 'Proposed Capability',
+                        data: [90, 65, 80, 95, 75, 70],
+                        fill: true,
+                        backgroundColor: 'rgba(249, 115, 22, 0.2)',
+                        borderColor: 'rgb(249, 115, 22)',
+                        pointBackgroundColor: 'rgb(249, 115, 22)',
+                        pointBorderColor: '#fff',
+                        pointHoverBackgroundColor: '#fff',
+                        pointHoverBorderColor: 'rgb(249, 115, 22)'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { tooltip: commonTooltip, legend: { display: false } }
+                }
+            });
+
+            // 2. Bar Chart
+            const ctxBar = document.getElementById('barChart').getContext('2d');
+            window.barChartInstance = new Chart(ctxBar, {
+                type: 'bar',
+                data: {
+                    labels: ['Env Approvals', 'Land Acquisition', 'Digital Content', 'Donor Reporting'].map(l => wrapLabel(l, 16)),
+                    datasets: [{
+                        label: 'Task Volume',
+                        data: [120, 350, 200, 50],
+                        backgroundColor: [
+                            'rgba(34, 197, 94, 0.7)',
+                            'rgba(249, 115, 22, 0.7)',
+                            'rgba(59, 130, 246, 0.7)',
+                            'rgba(168, 85, 247, 0.7)'
+                        ]
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { tooltip: commonTooltip, legend: {display: false} }
+                }
+            });
+
+            // Initialize
+            renderCards('all');
+        };
+    </script>
+</body>
+</html>
